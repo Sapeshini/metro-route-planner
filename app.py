@@ -6,21 +6,67 @@ from collections import deque
 import streamlit as st
 
 # ------------------------------------------------------------------
-# DATA (sample dataset based on the Chennai Metro - simplified)
+# DATA (Chennai Metro Blue + Green lines and Suburban rail Beach-Tambaram.
+# Station order is real; times and fares are simplified estimates.)
 # ------------------------------------------------------------------
 DATA = """station1,station2,time_min,fare,line
-Airport,Meenambakkam,3,10,Blue
-Meenambakkam,Alandur,5,20,Blue
-Alandur,Guindy,3,10,Blue
-Guindy,Saidapet,4,10,Blue
-Saidapet,Teynampet,5,10,Blue
-Teynampet,Thousand Lights,3,10,Blue
-Thousand Lights,Chennai Central,6,20,Blue
-Chennai Central,Egmore,3,10,Green
-Egmore,Nehru Park,3,10,Green
-Nehru Park,Ashok Nagar,8,30,Green
-Ashok Nagar,Alandur,5,20,Green
-Alandur,St Thomas Mount,3,10,Green
+Wimco Nagar Depot,Wimco Nagar,2,2,Blue
+Wimco Nagar,Thiruvottriyur,3,2,Blue
+Thiruvottriyur,Thiruvottriyur Theradi,2,2,Blue
+Thiruvottriyur Theradi,Kaladipet,2,2,Blue
+Kaladipet,Tollgate,2,2,Blue
+Tollgate,New Washermanpet,2,2,Blue
+New Washermanpet,Tondiarpet,2,2,Blue
+Tondiarpet,Sir Theagaraya College,2,2,Blue
+Sir Theagaraya College,Washermanpet,2,2,Blue
+Washermanpet,Mannadi,3,2,Blue
+Mannadi,High Court,2,2,Blue
+High Court,Chennai Central,3,2,Blue
+Chennai Central,Government Estate,3,2,Blue
+Government Estate,LIC,2,2,Blue
+LIC,Thousand Lights,2,2,Blue
+Thousand Lights,AG-DMS,2,2,Blue
+AG-DMS,Teynampet,2,2,Blue
+Teynampet,Nandanam,3,2,Blue
+Nandanam,Saidapet,3,2,Blue
+Saidapet,Little Mount,2,2,Blue
+Little Mount,Guindy,2,2,Blue
+Guindy,Alandur,3,2,Blue
+Alandur,Nanganallur Road,3,2,Blue
+Nanganallur Road,Meenambakkam,2,2,Blue
+Meenambakkam,Chennai International Airport,3,2,Blue
+Chennai Central,Egmore,3,2,Green
+Egmore,Nehru Park,2,2,Green
+Nehru Park,Kilpauk Medical College,2,2,Green
+Kilpauk Medical College,Pachaiyappas College,2,2,Green
+Pachaiyappas College,Shenoy Nagar,2,2,Green
+Shenoy Nagar,Anna Nagar East,2,2,Green
+Anna Nagar East,Anna Nagar Tower,2,2,Green
+Anna Nagar Tower,Thirumangalam,3,2,Green
+Thirumangalam,Koyambedu,3,2,Green
+Koyambedu,CMBT,2,2,Green
+CMBT,Arumbakkam,2,2,Green
+Arumbakkam,Vadapalani,3,2,Green
+Vadapalani,Ashok Nagar,2,2,Green
+Ashok Nagar,Ekkattuthangal,3,2,Green
+Ekkattuthangal,Alandur,3,2,Green
+Alandur,St Thomas Mount,3,2,Green
+Chennai Beach,Fort,5,1,Suburban
+Fort,Park,5,1,Suburban
+Park,Egmore,5,1,Suburban
+Egmore,Chetpet,5,1,Suburban
+Chetpet,Nungambakkam,5,1,Suburban
+Nungambakkam,Kodambakkam,5,1,Suburban
+Kodambakkam,Mambalam,5,1,Suburban
+Mambalam,Saidapet Rail,6,1,Suburban
+Saidapet Rail,Guindy,5,1,Suburban
+Guindy,St Thomas Mount,5,1,Suburban
+St Thomas Mount,Pazhavanthangal,5,1,Suburban
+Pazhavanthangal,Meenambakkam Rail,5,1,Suburban
+Meenambakkam Rail,Chennai International Airport,5,1,Suburban
+Chennai International Airport,Pallavaram,6,1,Suburban
+Pallavaram,Chromepet,5,1,Suburban
+Chromepet,Tambaram,6,1,Suburban
 """
 
 
@@ -195,65 +241,110 @@ st.set_page_config(page_title="Metro Route Planner", page_icon="🚇")
 st.title("🚇 Metro Route Planner")
 st.caption(
     "Find the best route between stations using graph algorithms "
-    "(Dijkstra and BFS). Sample dataset based on the Chennai Metro (simplified)."
+    "(Dijkstra and BFS). Chennai Metro (Blue, Green) and Suburban rail network - "
+    "station order is real, times and fares are simplified estimates."
 )
 
 graph = load_graph()
 stations = sorted(graph)
 
 col1, col2 = st.columns(2)
-source = col1.selectbox("From", stations, index=stations.index("Airport"))
+source = col1.selectbox("From", stations, index=stations.index("Chennai International Airport"))
 destination = col2.selectbox("To", stations, index=stations.index("Chennai Central"))
 
 options = ["Fastest", "Cheapest", "Fewest changes", "Fewest stations"]
 option = st.radio("Route type", options, horizontal=True)
 
+if "history" not in st.session_state:
+    st.session_state.history = []
+if "last" not in st.session_state:
+    st.session_state.last = None
+
 if st.button("Find route", type="primary"):
     if source == destination:
+        st.session_state.last = None
         st.warning("Source and destination are the same. Please choose different stations.")
     else:
         path = find_path(graph, option, source, destination)
         if path is None:
+            st.session_state.last = None
             st.error("No route found between these stations.")
         else:
-            total_time, total_fare, changes, steps = summarize(graph, path)
-
-            st.success(f"Best route ({option.lower()})")
-
-            m1, m2, m3, m4 = st.columns(4)
-            m1.metric("Time", f"{total_time} min")
-            m2.metric("Fare", f"Rs {total_fare}")
-            m3.metric("Changes", changes)
-            m4.metric("Stations", len(path))
-
-            st.subheader("Route")
-            st.write("  →  ".join(path))
-
-            st.subheader("Step by step")
-            rows = [
+            st.session_state.last = {
+                "source": source,
+                "destination": destination,
+                "option": option,
+            }
+            total_time, total_fare, changes, _ = summarize(graph, path)
+            st.session_state.history.insert(
+                0,
                 {
-                    "From": a,
-                    "To": b,
-                    "Line": line,
+                    "From": source,
+                    "To": destination,
+                    "Route type": option,
+                    "Time (min)": total_time,
+                    "Fare (Rs)": total_fare,
+                    "Changes": changes,
+                },
+            )
+            st.session_state.history = st.session_state.history[:10]
+
+# Show the last searched route (stays on screen even after other clicks)
+last = st.session_state.last
+if last is not None:
+    path = find_path(graph, last["option"], last["source"], last["destination"])
+    total_time, total_fare, changes, steps = summarize(graph, path)
+
+    st.divider()
+    st.success(
+        f"Last searched route: {last['source']} to {last['destination']} "
+        f"({last['option'].lower()})"
+    )
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Time", f"{total_time} min")
+    m2.metric("Fare", f"Rs {total_fare}")
+    m3.metric("Changes", changes)
+    m4.metric("Stations", len(path))
+
+    st.subheader("Route")
+    st.write("  →  ".join(path))
+
+    st.subheader("Step by step")
+    rows = [
+        {
+            "From": a,
+            "To": b,
+            "Line": line,
+            "Time (min)": t,
+            "Fare (Rs)": f,
+        }
+        for a, b, line, t, f in steps
+    ]
+    st.table(rows)
+
+    with st.expander("Compare all four route types"):
+        compare = []
+        for name in options:
+            p = find_path(graph, name, last["source"], last["destination"])
+            t, f, c, _ = summarize(graph, p)
+            compare.append(
+                {
+                    "Route type": name,
                     "Time (min)": t,
                     "Fare (Rs)": f,
+                    "Changes": c,
+                    "Stations": len(p),
                 }
-                for a, b, line, t, f in steps
-            ]
-            st.table(rows)
+            )
+        st.table(compare)
 
-            with st.expander("Compare all four route types"):
-                compare = []
-                for name in options:
-                    p = find_path(graph, name, source, destination)
-                    t, f, c, _ = summarize(graph, p)
-                    compare.append(
-                        {
-                            "Route type": name,
-                            "Time (min)": t,
-                            "Fare (Rs)": f,
-                            "Changes": c,
-                            "Stations": len(p),
-                        }
-                    )
-                st.table(compare)
+# Recent searches
+if st.session_state.history:
+    st.divider()
+    st.subheader("Recent searches")
+    st.table(st.session_state.history)
+    if st.button("Clear history"):
+        st.session_state.history = []
+        st.session_state.last = None
+        st.rerun()
